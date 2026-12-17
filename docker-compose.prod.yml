@@ -1,0 +1,54 @@
+# Production Docker Compose for Glider App Studio (Nexawaretech LLC)
+# Pulls pre-built image from GitHub Container Registry (GHCR) and runs MongoDB 7.
+#
+# Usage on production server (/srv/nexaware/apps/prompt_studio):
+#   docker compose --env-file .env.server -f docker-compose.prod.yml pull
+#   docker compose --env-file .env.server -f docker-compose.prod.yml up -d
+
+services:
+  mongo:
+    image: mongo:7
+    container_name: glider-mongo
+    restart: unless-stopped
+    volumes:
+      - glider_mongo_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    networks:
+      glider-net:
+        aliases:
+          - glider-mongo
+
+  app:
+    image: ghcr.io/${GHCR_OWNER:-santhoshsnairusa}/${GHCR_IMAGE:-glider-prompt-studio}:${GHCR_TAG:-latest}
+    container_name: glider-prompt-studio
+    restart: unless-stopped
+    depends_on:
+      mongo:
+        condition: service_healthy
+    env_file:
+      - .env.server
+    environment:
+      NODE_ENV: production
+      PORT: ${PORT:-4010}
+      MONGODB_URI: ${DOCKER_MONGODB_URI:-mongodb://glider-mongo:27017/glider_prompt_studio}
+    ports:
+      - "${PORT:-4010}:${PORT:-4010}"
+    volumes:
+      - glider_server_data:/app/server/data
+      - glider_server_logs:/app/server/logs
+    networks:
+      - glider-net
+
+volumes:
+  glider_mongo_data:
+  glider_server_data:
+  glider_server_logs:
+
+networks:
+  glider-net:
+    driver: bridge

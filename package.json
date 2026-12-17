@@ -1,0 +1,28 @@
+{
+  "name": "glider-prompt-studio",
+  "version": "1.0.0",
+  "private": true,
+  "description": "GliderPromptStudio — Dual-tab Project Workspace with Interactive Workflow, Workflow View, MongoDB persistence, local workspace scaffolding, and cloud template export.",
+  "workspaces": [
+    "shared",
+    "server",
+    "client"
+  ],
+  "scripts": {
+    "dev": "concurrently -n API,WEB -c cyan,magenta \"npm --workspace=server run dev\" \"npm --workspace=client run dev\"",
+    "dev:server": "npm --workspace=server run dev",
+    "dev:client": "npm --workspace=client run dev",
+    "build": "npm --workspace=shared run build && npm --workspace=server run build && npm --workspace=client run build",
+    "typecheck": "npm --workspace=shared run typecheck && npm --workspace=server run typecheck && npm --workspace=client run typecheck",
+    "test": "npm --workspace=shared run test && npm --workspace=server run test",
+    "start": "npm --workspace=server run start",
+    "depoly_local": "powershell -NoProfile -ExecutionPolicy Bypass -File ./depoly_local.ps1",
+    "deploy_server": "powershell -NoProfile -ExecutionPolicy Bypass -File ./deploy_server.ps1",
+    "ghcr:build-push": "powershell -NoProfile -ExecutionPolicy Bypass -File ./build_push_ghcr.ps1",
+    "ghcr:pull-deploy": "powershell -NoProfile -ExecutionPolicy Bypass -File ./pull_deploy_server.ps1",
+    "deploy:remote": "powershell -NoProfile -ExecutionPolicy Bypass -File ./deploy_remote_server.ps1"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}
