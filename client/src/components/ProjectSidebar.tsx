@@ -3,18 +3,22 @@ import {
   CheckCircle2,
   Download,
   FolderKanban,
+  FolderOpen,
   HelpCircle,
+  Home,
   Lock,
   LogOut,
   MessageSquareHeart,
   Moon,
   Plus,
+  ScanSearch,
   Search,
   Settings,
   Sun,
   Trash2,
   Upload,
   Users,
+  Wand2,
   X,
 } from 'lucide-react';
 import type { AuthUser, ProjectWorkspace, WorkflowState } from '@glider/shared';
@@ -28,9 +32,14 @@ interface ProjectSidebarProps {
   selectedId: string | null;
   showHelp: boolean;
   showSettings: boolean;
+  activeNavView: 'home' | 'workspace' | 'open_project' | 'reverse_engineering' | 'prompt_optimizer' | 'settings' | 'help';
   theme: ThemeMode;
   mobileOpen: boolean;
   onCloseMobile: () => void;
+  onOpenHome: () => void;
+  onOpenProjectMenu: () => void;
+  onOpenReverseEngineering: () => void;
+  onOpenPromptOptimizer: () => void;
   onSelect: (id: string) => void;
   onOpenNewModal: () => void;
   onImportTemplate: (workflow: WorkflowState) => void;
@@ -50,9 +59,14 @@ export function ProjectSidebar({
   selectedId,
   showHelp,
   showSettings,
+  activeNavView,
   theme,
   mobileOpen,
   onCloseMobile,
+  onOpenHome,
+  onOpenProjectMenu,
+  onOpenReverseEngineering,
+  onOpenPromptOptimizer,
   onSelect,
   onOpenNewModal,
   onImportTemplate,
@@ -185,7 +199,62 @@ export function ProjectSidebar({
           </span>
         </div>
 
-        <div className="mt-3.5 flex gap-2">
+        <div className="mt-3 grid grid-cols-2 gap-1.5">
+          <button
+            type="button"
+            onClick={onOpenHome}
+            aria-current={activeNavView === 'home' ? 'page' : undefined}
+            className={`inline-flex items-center justify-center gap-1.5 rounded-lg border px-2 py-1.5 text-[11px] font-semibold transition cursor-pointer ${
+              activeNavView === 'home'
+                ? 'border-indigo-600 bg-indigo-700 text-white dark:border-indigo-400 dark:bg-indigo-600'
+                : 'border-slate-300 bg-white text-slate-800 hover:border-indigo-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
+            }`}
+          >
+            <Home className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            Home
+          </button>
+          <button
+            type="button"
+            onClick={onOpenProjectMenu}
+            aria-current={activeNavView === 'open_project' ? 'page' : undefined}
+            className={`inline-flex items-center justify-center gap-1.5 rounded-lg border px-2 py-1.5 text-[11px] font-semibold transition cursor-pointer ${
+              activeNavView === 'open_project'
+                ? 'border-cyan-700 bg-cyan-800 text-white dark:border-cyan-400 dark:bg-cyan-600'
+                : 'border-slate-300 bg-white text-slate-800 hover:border-cyan-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
+            }`}
+          >
+            <FolderOpen className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            Open
+          </button>
+          <button
+            type="button"
+            onClick={onOpenReverseEngineering}
+            aria-current={activeNavView === 'reverse_engineering' ? 'page' : undefined}
+            className={`inline-flex items-center justify-center gap-1.5 rounded-lg border px-2 py-1.5 text-[11px] font-semibold transition cursor-pointer ${
+              activeNavView === 'reverse_engineering'
+                ? 'border-emerald-700 bg-emerald-700 text-white dark:border-emerald-400 dark:bg-emerald-600'
+                : 'border-slate-300 bg-white text-slate-800 hover:border-emerald-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
+            }`}
+          >
+            <ScanSearch className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            Reverse Eng.
+          </button>
+          <button
+            type="button"
+            onClick={onOpenPromptOptimizer}
+            aria-current={activeNavView === 'prompt_optimizer' ? 'page' : undefined}
+            className={`inline-flex items-center justify-center gap-1.5 rounded-lg border px-2 py-1.5 text-[11px] font-semibold transition cursor-pointer ${
+              activeNavView === 'prompt_optimizer'
+                ? 'border-amber-700 bg-amber-700 text-white dark:border-amber-400 dark:bg-amber-600'
+                : 'border-slate-300 bg-white text-slate-800 hover:border-amber-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
+            }`}
+          >
+            <Wand2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            Optimizer
+          </button>
+        </div>
+
+        <div className="mt-2.5 flex gap-2">
           <button
             type="button"
             onClick={onOpenNewModal}

@@ -218,6 +218,29 @@ if ($useLocalDockerMongo) {
     Write-Ok "Using external MongoDB configured in MONGODB_URI (skipped local container)"
 }
 
+# Link shared Ollama container (e.g. nexa-ollama) onto glider-net with DNS alias 'ollama'
+$effectiveAiProvider = Get-Setting -CliVal '' -EnvKey 'GLOBAL_AI_PROVIDER' -Fallback 'ollama'
+$effectiveAiModel = Get-Setting -CliVal '' -EnvKey 'GLOBAL_AI_MODEL' -Fallback 'qwen2.5:1.5b'
+$effectiveAiEndpoint = Get-Setting -CliVal '' -EnvKey 'GLOBAL_AI_ENDPOINT_URL' -Fallback 'http://ollama:11434/v1/chat/completions'
+
+if ($effectiveAiEndpoint -notmatch 'host\.docker\.internal') {
+    $prevPref = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $sharedOllama = (docker ps --format '{{.Names}}' 2>$null | Where-Object { $_ -match '(?i)ollama' } | Select-Object -First 1)
+    } finally {
+        $ErrorActionPreference = $prevPref
+    }
+    if ($sharedOllama) {
+        $sharedOllama = $sharedOllama.Trim()
+        $null = Invoke-Native -FilePath 'docker' -Arguments @('network', 'disconnect', $DockerNetwork, $sharedOllama) -Quiet
+        $null = Invoke-Native -FilePath 'docker' -Arguments @('network', 'connect', '--alias', 'ollama', $DockerNetwork, $sharedOllama) -Quiet
+        Write-Ok "Linked shared Ollama container '$sharedOllama' onto '$DockerNetwork' (alias: ollama, model: $effectiveAiModel)"
+    } else {
+        Write-Warn "No running Ollama container detected; AI status will show Orange until Ollama is running."
+    }
+}
+
 # 5. Deploy new container (with rollback snapshot)
 Write-Step "5/6 Deploying container '$ContainerName'..."
 $previousImageId = ''
@@ -240,11 +263,15 @@ function Start-AppContainer([string]$Img) {
         'run', '-d',
         '--name', $ContainerName,
         '--network', $DockerNetwork,
+        '--add-host=host.docker.internal:host-gateway',
         '--restart', 'unless-stopped',
         '--env-file', $resolvedEnvFile,
         '-e', 'NODE_ENV=production',
         '-e', 'PORT=4010',
         '-e', "MONGODB_URI=$effectiveMongoUri",
+        '-e', "GLOBAL_AI_PROVIDER=$effectiveAiProvider",
+        '-e', "GLOBAL_AI_MODEL=$effectiveAiModel",
+        '-e', "GLOBAL_AI_ENDPOINT_URL=$effectiveAiEndpoint",
         '-p', "${effectivePort}:4010",
         '-v', 'glider_server_data:/app/server/data',
         '-v', 'glider_server_logs:/app/server/logs',

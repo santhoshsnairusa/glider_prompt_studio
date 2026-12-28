@@ -3,6 +3,7 @@ import {
   buildProjectArtifactFiles,
   type ExtraLocalExportFile,
   type ProjectWorkspace,
+  type ReverseEngineeringSnapshotFile,
   type ScaffoldLog,
   type WorkflowState,
 } from '@glider/shared';
@@ -16,6 +17,7 @@ interface BrowserFileHandle {
   kind: 'file';
   name: string;
   createWritable: () => Promise<BrowserFileWritable>;
+  getFile?: () => Promise<File>;
 }
 
 export interface BrowserDirectoryHandle {
@@ -23,6 +25,7 @@ export interface BrowserDirectoryHandle {
   name: string;
   getDirectoryHandle: (name: string, options?: { create?: boolean }) => Promise<BrowserDirectoryHandle>;
   getFileHandle: (name: string, options?: { create?: boolean }) => Promise<BrowserFileHandle>;
+  values?: () => AsyncIterable<BrowserDirectoryHandle | BrowserFileHandle>;
   queryPermission?: (descriptor: { mode: 'read' | 'readwrite' }) => Promise<'granted' | 'denied' | 'prompt'>;
   requestPermission?: (descriptor: { mode: 'read' | 'readwrite' }) => Promise<'granted' | 'denied' | 'prompt'>;
 }
@@ -352,4 +355,103 @@ export async function syncArtifactsToBrowserDirectory(
     errors,
     syncedAt,
   };
+}
+
+const READONLY_IGNORED_DIRS = new Set([
+  'node_modules',
+  '.git',
+  'dist',
+  'build',
+  'out',
+  '.next',
+  'coverage',
+  'target',
+  'vendor',
+  '__pycache__',
+  '.venv',
+]);
+
+const READONLY_ALLOWED_EXTS = new Set([
+  '.ts', '.tsx', '.js', '.jsx', '.json', '.md', '.py', '.go', '.rs', '.java',
+  '.kt', '.cs', '.rb', '.php', '.sql', '.prisma', '.graphql', '.yml', '.yaml', '.toml', '.xml', '.html', '.css',
+]);
+
+function isSafeReadOnlyFile(name: string): boolean {
+  const lower = name.toLowerCase();
+  if (/^\.env($|\.)/i.test(lower) && !lower.endsWith('.example')) return false;
+  if (/\.(pem|key|p12|pfx)$/i.test(lower)) return false;
+  if (['dockerfile', 'makefile', 'go.mod', 'cargo.toml', 'requirements.txt', 'pyproject.toml', 'pom.xml'].includes(lower)) {
+    return true;
+  }
+  const dot = lower.lastIndexOf('.');
+  return dot >= 0 && READONLY_ALLOWED_EXTS.has(lower.slice(dot));
+}
+
+export async function pickReadOnlyLocalFolder(): Promise<BrowserDirectoryHandle | null> {
+  if (!isBrowserDirectoryPickerSupported()) {
+    throw new Error('Browser folder picker requires Chrome, Edge, or Brave.');
+  }
+  const picker = (window as unknown as { showDirectoryPicker: ShowDirectoryPickerFn }).showDirectoryPicker;
+  try {
+    return await picker({ id: 'glider-readonly-discovery', mode: 'read' });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') return null;
+    throw err;
+  }
+}
+
+export async function checkBrowserFolderForGliderWorkflow(
+  handle: BrowserDirectoryHandle,
+): Promise<{ hasGliderMetadata: boolean; workflow?: WorkflowState }> {
+  try {
+    const gliderDir = await handle.getDirectoryHandle('.glider', { create: false });
+    const wfFile = await gliderDir.getFileHandle('workflow.json', { create: false });
+    if (!wfFile.getFile) return { hasGliderMetadata: false };
+    const file = await wfFile.getFile();
+    const raw = await file.text();
+    const parsed = JSON.parse(raw) as { workflow?: WorkflowState };
+    const wf = parsed?.workflow || (parsed as unknown as WorkflowState);
+    if (wf && wf.projectSetup && wf.stackArchitecture) {
+      return { hasGliderMetadata: true, workflow: wf };
+    }
+  } catch {
+    // Missing .glider/workflow.json
+  }
+  return { hasGliderMetadata: false };
+}
+
+/**
+ * Strictly read-only directory snapshot collector for browser-based Reverse Engineering.
+ * Never writes, modifies, or executes any file in the selected local folder.
+ */
+export async function readBrowserFolderSnapshot(
+  handle: BrowserDirectoryHandle,
+  maxFiles = 140,
+): Promise<ReverseEngineeringSnapshotFile[]> {
+  const collected: ReverseEngineeringSnapshotFile[] = [];
+
+  async function walk(dir: BrowserDirectoryHandle, prefix: string, depth: number): Promise<void> {
+    if (depth > 5 || collected.length >= maxFiles || !dir.values) return;
+    for await (const entry of dir.values()) {
+      if (collected.length >= maxFiles) break;
+      const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+      if (entry.kind === 'directory') {
+        if (READONLY_IGNORED_DIRS.has(entry.name) || entry.name === '.glider') continue;
+        await walk(entry, rel, depth + 1);
+      } else if (entry.kind === 'file' && isSafeReadOnlyFile(entry.name) && entry.getFile) {
+        try {
+          const file = await entry.getFile();
+          if (file.size > 64 * 1024) continue;
+          const text = await file.text();
+          if (text.includes('\u0000')) continue;
+          collected.push({ relativePath: rel, content: text });
+        } catch {
+          // skip unreadable file
+        }
+      }
+    }
+  }
+
+  await walk(handle, '', 0);
+  return collected;
 }

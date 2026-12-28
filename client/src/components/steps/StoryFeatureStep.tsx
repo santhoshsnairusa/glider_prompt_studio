@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { BookOpen, Bug, CheckSquare, Plus, Sparkles, Square, Trash2 } from 'lucide-react';
+import { BookOpen, Bot, Bug, CheckSquare, Loader2, Plus, Sparkles, Square, Trash2 } from 'lucide-react';
 import {
   createWorkItem,
   getActiveWorkItem,
@@ -10,11 +10,15 @@ import {
   type WorkItemKind,
   type WorkItemPriority,
 } from '@glider/shared';
+import { api, type AiRequestOverride, type AiStatusResponse } from '../../api';
 import { BlockerManager, MissingInfoCallout } from '../StatusBadge';
 
 interface StoryFeatureStepProps {
   workflow: WorkflowState;
   evaluation: StepEvaluation;
+  aiStatus?: AiStatusResponse | null;
+  aiOverride?: AiRequestOverride;
+  onNotify?: (message: string) => void;
   onChange: (next: StoryFeatureData) => void;
 }
 
@@ -39,10 +43,76 @@ const KIND_META: Record<WorkItemKind, { label: string; badge: string; Icon: type
   },
 };
 
-export function StoryFeatureStep({ workflow, evaluation, onChange }: StoryFeatureStepProps) {
+export function StoryFeatureStep({
+  workflow,
+  evaluation,
+  aiStatus,
+  aiOverride,
+  onNotify,
+  onChange,
+}: StoryFeatureStepProps) {
   const data = workflow.storyFeature;
   const activeItem = getActiveWorkItem(workflow) || createWorkItem();
   const [newCriterion, setNewCriterion] = useState('');
+  const [suggestingAi, setSuggestingAi] = useState(false);
+
+  const handleAiSuggestStory = async () => {
+    if (!activeItem.title.trim() && !activeItem.summary.trim()) {
+      onNotify?.('Enter a title or description first so Nexa AI can suggest acceptance criteria.');
+      return;
+    }
+    setSuggestingAi(true);
+    try {
+      const stackSummary = [
+        workflow.stackArchitecture.frontend,
+        workflow.stackArchitecture.backend,
+        workflow.stackArchitecture.architecturePattern,
+      ]
+        .filter(Boolean)
+        .join(', ');
+
+      const res = await api.suggestStoryWithAi({
+        kind: activeItem.kind,
+        title: activeItem.title,
+        summary: activeItem.summary,
+        projectName: workflow.projectSetup.name || undefined,
+        stackSummary: stackSummary || undefined,
+        existingCriteria: activeItem.acceptanceCriteria.map((c) => c.text),
+        endpointUrl: aiOverride?.endpointUrl,
+        model: aiOverride?.model,
+      });
+
+      const existingSet = new Set(
+        activeItem.acceptanceCriteria.map((c) => c.text.trim().toLowerCase()),
+      );
+      const addedCriteria = res.acceptanceCriteria
+        .filter((text) => text && !existingSet.has(text.trim().toLowerCase()))
+        .map((text, idx) => ({
+          id: `ac-ai-${Date.now().toString(36)}-${idx}`,
+          text,
+          verified: false,
+        }));
+
+      updateActiveItem((item) => ({
+        ...item,
+        summary: item.summary.trim() ? item.summary : res.refinedSummary || item.summary,
+        impactedAreas: item.impactedAreas.trim() ? item.impactedAreas : res.impactedAreas || item.impactedAreas,
+        technicalConstraints: item.technicalConstraints.trim()
+          ? item.technicalConstraints
+          : res.technicalConstraints || item.technicalConstraints,
+        nonGoals: item.nonGoals.trim() ? item.nonGoals : res.nonGoals || item.nonGoals,
+        acceptanceCriteria: [...item.acceptanceCriteria, ...addedCriteria],
+      }));
+
+      onNotify?.(
+        `Added ${addedCriteria.length} AI-suggested acceptance criteria via Nexa AI Model`,
+      );
+    } catch (err) {
+      onNotify?.(err instanceof Error ? err.message : 'Failed to generate AI suggestions');
+    } finally {
+      setSuggestingAi(false);
+    }
+  };
 
   const updateActiveItem = (updater: (item: WorkItem) => WorkItem) => {
     const exists = data.items.some((i) => i.id === activeItem.id);
@@ -302,9 +372,29 @@ export function StoryFeatureStep({ workflow, evaluation, onChange }: StoryFeatur
             <label htmlFor="new-ac-input" className={labelClass}>
               Acceptance Criteria <span className="text-rose-700 dark:text-rose-400">*</span>
             </label>
-            <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
-              {activeItem.acceptanceCriteria.length} criteria defined (reused in Prompt &amp; Verify results)
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={suggestingAi || (!activeItem.title.trim() && !activeItem.summary.trim())}
+                onClick={() => void handleAiSuggestStory()}
+                title={
+                  aiStatus?.connected
+                    ? 'Generate acceptance criteria & scoping notes with Nexa AI Model'
+                    : 'Generate acceptance criteria with Nexa AI Model service'
+                }
+                className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-600/50 bg-cyan-50 px-2.5 py-1 text-xs font-semibold text-cyan-900 hover:bg-cyan-100 disabled:opacity-45 dark:border-cyan-400/40 dark:bg-cyan-950/40 dark:text-cyan-200 dark:hover:bg-cyan-900/50 cursor-pointer"
+              >
+                {suggestingAi ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Bot className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                {suggestingAi ? 'Generating...' : 'AI Suggest Criteria'}
+              </button>
+              <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                {activeItem.acceptanceCriteria.length} criteria defined (reused in Prompt &amp; Verify results)
+              </span>
+            </div>
           </div>
 
           <div className="mt-2.5 flex gap-2">

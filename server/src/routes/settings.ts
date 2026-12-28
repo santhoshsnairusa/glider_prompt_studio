@@ -87,3 +87,31 @@ settingsRouter.post('/catalog/reset', async (req: AuthenticatedRequest, res) => 
     return res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to reset catalog' });
   }
 });
+
+// Get per-user Prompt Editor theme, semantic highlighting, and navigator preferences
+settingsRouter.get('/prompt-editor', async (req: AuthenticatedRequest, res) => {
+  try {
+    const data = await settingsStore.getPromptEditorPreferences(req.user!.id);
+    return res.json(data);
+  } catch (err) {
+    return res.status(500).json({
+      error: err instanceof Error ? err.message : 'Failed to load prompt editor preferences',
+    });
+  }
+});
+
+// Save per-user Prompt Editor preferences
+settingsRouter.put('/prompt-editor', async (req: AuthenticatedRequest, res) => {
+  try {
+    const raw = req.body?.preferences;
+    if (!raw || typeof raw !== 'object') {
+      return res.status(400).json({ error: 'Request body must include a valid preferences object' });
+    }
+    const data = await settingsStore.savePromptEditorPreferences(req.user!.id, raw);
+    return res.json(data);
+  } catch (err) {
+    return res.status(500).json({
+      error: err instanceof Error ? err.message : 'Failed to save prompt editor preferences',
+    });
+  }
+});

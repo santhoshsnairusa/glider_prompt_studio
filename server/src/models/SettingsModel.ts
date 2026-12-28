@@ -1,15 +1,17 @@
 import mongoose, { Schema, type Document, type Model } from 'mongoose';
-import type { StackCatalog } from '@glider/shared';
+import type { PromptEditorPreferences, StackCatalog } from '@glider/shared';
 
 export interface SettingsLeanDoc {
   settingsKey: string;
-  customCatalog: StackCatalog;
+  customCatalog?: StackCatalog;
+  promptEditorPreferences?: PromptEditorPreferences;
   updatedAt: Date | string;
 }
 
 export interface SettingsDocument extends Document {
   settingsKey: string;
-  customCatalog: StackCatalog;
+  customCatalog?: StackCatalog;
+  promptEditorPreferences?: PromptEditorPreferences;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -17,7 +19,8 @@ export interface SettingsDocument extends Document {
 const SettingsSchema = new Schema<SettingsDocument>(
   {
     settingsKey: { type: String, required: true, unique: true, index: true },
-    customCatalog: { type: Schema.Types.Mixed, required: true },
+    customCatalog: { type: Schema.Types.Mixed, required: false },
+    promptEditorPreferences: { type: Schema.Types.Mixed, required: false },
   },
   {
     timestamps: true,

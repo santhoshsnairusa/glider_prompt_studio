@@ -36,6 +36,13 @@ services:
       NODE_ENV: production
       PORT: ${PORT:-4010}
       MONGODB_URI: ${DOCKER_MONGODB_URI:-mongodb://glider-mongo:27017/glider_prompt_studio}
+      GLOBAL_AI_PROVIDER: ${GLOBAL_AI_PROVIDER:-ollama}
+      GLOBAL_AI_MODEL: ${GLOBAL_AI_MODEL:-qwen2.5:1.5b}
+      GLOBAL_AI_ENDPOINT_URL: ${GLOBAL_AI_ENDPOINT_URL:-http://ollama:11434/v1/chat/completions}
+      GLOBAL_AI_API_KEY: ${GLOBAL_AI_API_KEY:-}
+      GLOBAL_AI_TIMEOUT_MS: ${GLOBAL_AI_TIMEOUT_MS:-90000}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "${PORT:-4010}:${PORT:-4010}"
     volumes:

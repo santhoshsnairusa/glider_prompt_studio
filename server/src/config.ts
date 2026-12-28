@@ -40,4 +40,20 @@ export const config = {
     smtpPass: process.env.SMTP_PASS || '',
     smtpFrom: process.env.SMTP_FROM || 'no-reply@nexawaretech.com',
   },
+  ai: {
+    provider: (process.env.GLOBAL_AI_PROVIDER || 'ollama').trim().toLowerCase(),
+    model: (process.env.GLOBAL_AI_MODEL || 'qwen2.5:1.5b').trim(),
+    endpointUrl: (
+      process.env.GLOBAL_AI_ENDPOINT_URL ||
+      (process.env.NODE_ENV === 'production'
+        ? 'http://ollama:11434/v1/chat/completions'
+        : 'http://127.0.0.1:11434/v1/chat/completions')
+    ).trim(),
+    apiKey: (process.env.GLOBAL_AI_API_KEY || '').trim(),
+    timeoutMs: Math.max(10000, Number(process.env.GLOBAL_AI_TIMEOUT_MS || 90000)),
+    temperature: Number.isFinite(Number(process.env.GLOBAL_AI_TEMPERATURE))
+      ? Number(process.env.GLOBAL_AI_TEMPERATURE)
+      : 0.2,
+    numCtx: Math.max(1024, Number(process.env.GLOBAL_AI_NUM_CTX || 4096)),
+  },
 };

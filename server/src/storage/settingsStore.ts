@@ -4,6 +4,8 @@ import {
   DEFAULT_STACK_CATALOG,
   createEmptyCustomCatalog,
   mergeStackCatalog,
+  normalizePromptEditorPreferences,
+  type PromptEditorPreferences,
   type StackCatalog,
   type StackCatalogCategory,
   type StackCatalogResponse,
@@ -15,7 +17,8 @@ import { projectStore } from './projectStore.js';
 const FALLBACK_SETTINGS_FILE = path.resolve(path.dirname(config.fallbackDataFile), 'settings-fallback.json');
 
 interface PersistedSettingsPayload {
-  customCatalog: StackCatalog;
+  customCatalog?: StackCatalog;
+  promptEditorPreferences?: PromptEditorPreferences;
   updatedAt: string;
 }
 
@@ -48,9 +51,13 @@ class SettingsStore {
       const parsed = JSON.parse(raw) as Record<string, Partial<PersistedSettingsPayload>>;
       const clean: Record<string, PersistedSettingsPayload> = {};
       for (const [k, v] of Object.entries(parsed || {})) {
-        if (v && typeof v === 'object' && 'customCatalog' in v) {
+        if (v && typeof v === 'object') {
           clean[k] = {
-            customCatalog: normalizeCustomCatalog(v.customCatalog),
+            customCatalog: 'customCatalog' in v ? normalizeCustomCatalog(v.customCatalog) : undefined,
+            promptEditorPreferences:
+              'promptEditorPreferences' in v
+                ? normalizePromptEditorPreferences(v.promptEditorPreferences)
+                : undefined,
             updatedAt: v.updatedAt || new Date().toISOString(),
           };
         }
@@ -87,9 +94,10 @@ class SettingsStore {
 
     const map = await this.loadFallbackMap();
     const state = map[key] || { customCatalog: createEmptyCustomCatalog(), updatedAt: new Date().toISOString() };
+    const safeCustom = normalizeCustomCatalog(state.customCatalog);
     return {
-      catalog: mergeStackCatalog(state.customCatalog),
-      customItems: state.customCatalog,
+      catalog: mergeStackCatalog(safeCustom),
+      customItems: safeCustom,
       updatedAt: state.updatedAt,
     };
   }
@@ -178,6 +186,68 @@ class SettingsStore {
       [category]: [],
     };
     return this.persistCustomCatalog(userId, nextCustom);
+  }
+
+  private promptPrefsKeyForUser(userId: string): string {
+    return `prompt_editor_${userId}`;
+  }
+
+  async getPromptEditorPreferences(
+    userId: string,
+  ): Promise<{ preferences: PromptEditorPreferences; updatedAt: string }> {
+    const key = this.promptPrefsKeyForUser(userId);
+    if (this.isMongoActive()) {
+      const doc = await SettingsModel.findOne({ settingsKey: key }).lean<SettingsLeanDoc | null>();
+      const preferences = normalizePromptEditorPreferences(doc?.promptEditorPreferences);
+      const updatedAt = doc?.updatedAt
+        ? typeof doc.updatedAt === 'string'
+          ? doc.updatedAt
+          : doc.updatedAt.toISOString()
+        : new Date().toISOString();
+      return { preferences, updatedAt };
+    }
+
+    const map = await this.loadFallbackMap();
+    const state = map[key];
+    return {
+      preferences: normalizePromptEditorPreferences(state?.promptEditorPreferences),
+      updatedAt: state?.updatedAt || new Date().toISOString(),
+    };
+  }
+
+  async savePromptEditorPreferences(
+    userId: string,
+    raw: Partial<PromptEditorPreferences>,
+  ): Promise<{ preferences: PromptEditorPreferences; updatedAt: string }> {
+    const key = this.promptPrefsKeyForUser(userId);
+    const normalized = normalizePromptEditorPreferences(raw);
+    const now = new Date().toISOString();
+
+    if (this.isMongoActive()) {
+      const doc = await SettingsModel.findOneAndUpdate(
+        { settingsKey: key },
+        { $set: { promptEditorPreferences: normalized } },
+        { upsert: true, new: true },
+      ).lean<SettingsLeanDoc | null>();
+      const updatedAt = doc?.updatedAt
+        ? typeof doc.updatedAt === 'string'
+          ? doc.updatedAt
+          : doc.updatedAt.toISOString()
+        : now;
+      return {
+        preferences: normalizePromptEditorPreferences(doc?.promptEditorPreferences || normalized),
+        updatedAt,
+      };
+    }
+
+    const map = await this.loadFallbackMap();
+    map[key] = {
+      ...map[key],
+      promptEditorPreferences: normalized,
+      updatedAt: now,
+    };
+    await this.saveFallbackMap();
+    return { preferences: normalized, updatedAt: now };
   }
 }
 

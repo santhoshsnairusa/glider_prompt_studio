@@ -11,6 +11,9 @@ import { fsRouter } from './routes/fs.js';
 import { settingsRouter } from './routes/settings.js';
 import { feedbackRouter } from './routes/feedback.js';
 import { authRouter } from './routes/auth.js';
+import { discoveryRouter } from './routes/discovery.js';
+import { optimizerRouter } from './routes/optimizer.js';
+import { aiRouter } from './routes/ai.js';
 import { attachUserIfPresent } from './middleware/authMiddleware.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -43,6 +46,11 @@ export function createApp() {
         mode: status.mode,
         connected: status.connected,
       },
+      ai: {
+        provider: config.ai.provider,
+        model: config.ai.model,
+        configured: Boolean(config.ai.endpointUrl),
+      },
       timestamp: new Date().toISOString(),
     });
   });
@@ -53,6 +61,9 @@ export function createApp() {
   app.use('/api/fs', fsRouter);
   app.use('/api/settings', settingsRouter);
   app.use('/api/feedback', feedbackRouter);
+  app.use('/api/discovery', discoveryRouter);
+  app.use('/api/optimizer', optimizerRouter);
+  app.use('/api/ai', aiRouter);
 
   // Serve built React frontend in production if present
   const clientDist = path.resolve(__dirname, '../../client/dist');

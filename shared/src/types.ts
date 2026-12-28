@@ -439,3 +439,301 @@ export interface GitCommandBundle {
   featureBranchCommands: string;
   fullScript: string;
 }
+
+// =============================================================================
+// Standalone Prompt Optimizer & Advanced Token Analysis
+// =============================================================================
+
+export type OptimizationStrategy = 'conservative' | 'balanced' | 'aggressive';
+
+export type TargetAiModelId =
+  | 'gpt-4o'
+  | 'gpt-4.1'
+  | 'claude-3.7-sonnet'
+  | 'claude-3.5-haiku'
+  | 'gemini-2.5-pro'
+  | 'gemini-2.5-flash'
+  | 'deepseek-v3'
+  | 'generic-llm';
+
+export interface TargetAiModelProfile {
+  id: TargetAiModelId;
+  label: string;
+  provider: string;
+  tokenizerName: string;
+  /** Calibrated average chars per token for heuristic estimation */
+  charsPerToken: number;
+  /** Input token price in USD per 1,000,000 tokens (null if unknown/local) */
+  inputPricePer1M: number | null;
+  contextWindow: number;
+  /** False for heuristic estimation so UI always labels values clearly as estimated */
+  isExactTokenizer: boolean;
+}
+
+export type PromptIssueCategory =
+  | 'redundancy'
+  | 'ambiguity'
+  | 'conflicting_instructions'
+  | 'missing_requirements'
+  | 'unnecessary_context'
+  | 'sensitive_data'
+  | 'token_reduction';
+
+export interface PromptSectionTokenBreakdown {
+  id: string;
+  title: string;
+  tokens: number;
+  characters: number;
+  lines: number;
+  percentage: number;
+  startLine: number;
+  endLine: number;
+}
+
+export interface StandaloneOptimizationSuggestion {
+  id: string;
+  category: PromptIssueCategory;
+  title: string;
+  reason: string;
+  impact: 'high' | 'medium' | 'low';
+  risk: 'safe' | 'review';
+  estimatedSavings: number;
+  /** Strategies that automatically enable this suggestion by default */
+  strategies: OptimizationStrategy[];
+  /** True when the suggestion provides a deterministic automated rewrite */
+  autoTransformable: boolean;
+  /** Optional line numbers or snippet hints for diagnostic-only items */
+  evidence?: string;
+}
+
+export interface StandalonePromptAnalysisReport {
+  model: TargetAiModelProfile;
+  strategy: OptimizationStrategy;
+  isEstimated: boolean;
+  originalTokens: number;
+  optimizedTokens: number;
+  tokensSaved: number;
+  reductionPct: number;
+  estimatedCostOriginalUsd: number | null;
+  estimatedCostOptimizedUsd: number | null;
+  estimatedCostSavingsUsd: number | null;
+  /** Savings projected over 1,000 prompt runs for practical visibility */
+  estimatedCostSavingsPer1kRunsUsd: number | null;
+  efficiencyGrade: 'A' | 'B' | 'C' | 'D';
+  sections: PromptSectionTokenBreakdown[];
+  suggestions: StandaloneOptimizationSuggestion[];
+  safetyReport: DataSafetyReport;
+}
+
+export interface PromptDiffLine {
+  kind: 'unchanged' | 'removed' | 'added';
+  text: string;
+}
+
+export interface PromptOptimizationVersion {
+  versionNumber: number;
+  optimizedPrompt: string;
+  strategy: OptimizationStrategy;
+  targetModel: TargetAiModelId;
+  originalTokens: number;
+  optimizedTokens: number;
+  tokensSaved: number;
+  reductionPct: number;
+  estimatedCostSavingsUsd: number | null;
+  acceptedSuggestionIds: string[];
+  rejectedSuggestionIds: string[];
+  notes?: string;
+  createdAt: string;
+}
+
+export interface StandalonePromptSession {
+  id: string;
+  ownerUserId?: string;
+  title: string;
+  sourceType: 'paste' | 'file' | 'project_prompt';
+  sourceLabel?: string;
+  projectId?: string;
+  projectName?: string;
+  /** Immutable original prompt preserved across all optimization versions */
+  originalPrompt: string;
+  targetModel: TargetAiModelId;
+  strategy: OptimizationStrategy;
+  versions: PromptOptimizationVersion[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+// =============================================================================
+// Existing Project Discovery & Reverse Engineering
+// =============================================================================
+
+export type DiscoveryClassification = 'discovered' | 'inferred' | 'needs_review' | 'not_available';
+
+export interface DiscoveredField<T = string> {
+  key: string;
+  label: string;
+  value: T;
+  classification: DiscoveryClassification;
+  sources: string[];
+  notes?: string;
+}
+
+export interface DiscoveredModule {
+  id: string;
+  name: string;
+  path: string;
+  layer: 'frontend' | 'backend' | 'shared' | 'database' | 'infra' | 'tests' | 'other';
+  summary: string;
+  keyFiles: string[];
+  classification: DiscoveryClassification;
+}
+
+export interface DiscoveredApiEndpoint {
+  method: string;
+  path: string;
+  sourceFile: string;
+  line?: number;
+  authProtected: boolean;
+  classification: DiscoveryClassification;
+}
+
+export interface DiscoveredDatabaseEntity {
+  name: string;
+  collectionOrTable: string;
+  engine: string;
+  fields: string[];
+  sourceFile: string;
+  classification: DiscoveryClassification;
+}
+
+export interface DiscoveredBusinessRule {
+  id: string;
+  title: string;
+  description: string;
+  sourceFile: string;
+  classification: DiscoveryClassification;
+}
+
+export interface DiscoveredStoryCandidate {
+  id: string;
+  epic: string;
+  feature: string;
+  title: string;
+  kind: WorkItemKind;
+  priority: WorkItemPriority;
+  inferredUserStory: string;
+  implementedBehavior: string;
+  acceptanceCriteria: string[];
+  sources: string[];
+  classification: DiscoveryClassification;
+  missingOrAmbiguous: string[];
+  approved: boolean;
+}
+
+export interface ReverseEngineeringSnapshotFile {
+  relativePath: string;
+  content: string;
+}
+
+export interface ReverseEngineeringResult {
+  analyzedAt: string;
+  sourceType: 'local' | 'git' | 'snapshot';
+  sourceLocation: string;
+  hasExistingGliderMetadata: boolean;
+  filesScannedCount: number;
+  directoriesScannedCount: number;
+  readOnlyVerified: true;
+  summaryCounts: {
+    discovered: number;
+    inferred: number;
+    needsReview: number;
+    notAvailable: number;
+  };
+  fields: {
+    projectName: DiscoveredField<string>;
+    description: DiscoveredField<string>;
+    targetEnvironment: DiscoveredField<ProjectSetupData['targetEnvironment']>;
+    frontend: DiscoveredField<string>;
+    frontendLanguage: DiscoveredField<string>;
+    styling: DiscoveredField<string>;
+    stateManagement: DiscoveredField<string>;
+    backend: DiscoveredField<string>;
+    backendLanguage: DiscoveredField<string>;
+    apiStyle: DiscoveredField<string>;
+    architecturePattern: DiscoveredField<string>;
+    databases: DiscoveredField<string[]>;
+    authentication: DiscoveredField<string>;
+    testingStrategy: DiscoveredField<string>;
+    deploymentTarget: DiscoveredField<string>;
+    gitRemoteUrl: DiscoveredField<string>;
+    defaultBranch: DiscoveredField<string>;
+  };
+  dependencies: { name: string; version: string; scope: 'runtime' | 'dev'; sourceFile: string }[];
+  folderStructure: FolderTreeItem[];
+  modules: DiscoveredModule[];
+  apiEndpoints: DiscoveredApiEndpoint[];
+  databaseEntities: DiscoveredDatabaseEntity[];
+  authMechanisms: { mechanism: string; sources: string[]; classification: DiscoveryClassification }[];
+  businessRules: DiscoveredBusinessRule[];
+  stories: DiscoveredStoryCandidate[];
+  technicalDebt: string[];
+  unresolvedQuestions: string[];
+  /** Pre-populated Glider WorkflowState ready for user review, editing, and approval (prompts intentionally empty) */
+  populatedWorkflow: WorkflowState;
+  /** Optional metadata when AI-assisted enrichment ran on top of read-only static discovery */
+  aiEnrichment?: {
+    used: boolean;
+    provider?: ReverseEngineeringAiProvider;
+    model?: string;
+    shieldRedactionsApplied?: number;
+    note?: string;
+  };
+}
+
+// =============================================================================
+// Reverse Engineering AI Engine Configuration (Optional BYOK / Any Engine)
+// =============================================================================
+
+export type ReverseEngineeringAiProvider =
+  | 'none'
+  | 'openai'
+  | 'anthropic'
+  | 'gemini'
+  | 'openrouter'
+  | 'ollama'
+  | 'custom_openai';
+
+export interface ReverseEngineeringAiProviderMeta {
+  id: ReverseEngineeringAiProvider;
+  label: string;
+  defaultBaseUrl: string;
+  defaultModel: string;
+  suggestedModels: string[];
+  requiresApiKey: boolean;
+  description: string;
+}
+
+export interface ReverseEngineeringAiSettings {
+  enabled: boolean;
+  provider: ReverseEngineeringAiProvider;
+  model: string;
+  baseUrl: string;
+  /** True when a secret key is stored encrypted server-side (plaintext key is never returned to client) */
+  hasApiKey: boolean;
+  apiKeyMasked: string;
+  enforceDataSafetyShield: boolean;
+  maxFilesContext: number;
+  updatedAt?: string;
+}
+
+export interface ReverseEngineeringAiSettingsInput {
+  enabled: boolean;
+  provider: ReverseEngineeringAiProvider;
+  model: string;
+  baseUrl: string;
+  /** Leave undefined to keep existing stored key; pass non-empty string to update; set clearApiKey: true to remove */
+  apiKey?: string;
+  clearApiKey?: boolean;
+  enforceDataSafetyShield?: boolean;
+  maxFilesContext?: number;
+}

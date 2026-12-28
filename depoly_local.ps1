@@ -167,13 +167,35 @@ if ($mongoReachable) {
     Write-Warn "MongoDB not reachable on 127.0.0.1:27017. Server will use configured MONGODB_URI or fall back gracefully to local JSON storage."
 }
 
-# 4. Install dependencies if missing or requested
+# 4. Install dependencies if missing, requested, or workspace link is stale (e.g. after folder rename/copy)
 $nodeModulesPath = Join-Path $RootDir "node_modules"
-if ($Install -or -not (Test-Path $nodeModulesPath)) {
-    Write-Step "Installing workspace dependencies..."
+$sharedLinkDir = Join-Path $RootDir "node_modules\@glider\shared"
+$sharedPkgInNodeModules = Join-Path $sharedLinkDir "package.json"
+$expectedSharedDir = (Resolve-Path (Join-Path $RootDir "shared")).Path
+$workspaceLinkBroken = -not (Test-Path $sharedPkgInNodeModules)
+if (-not $workspaceLinkBroken) {
+    try {
+        $linkItem = Get-Item -LiteralPath $sharedLinkDir -Force -ErrorAction Stop
+        if ($linkItem.Target) {
+            $resolvedTarget = [System.IO.Path]::GetFullPath(($linkItem.Target | Select-Object -First 1))
+            if ($resolvedTarget.TrimEnd('\') -ine $expectedSharedDir.TrimEnd('\')) {
+                $workspaceLinkBroken = $true
+            }
+        }
+    } catch {
+        $workspaceLinkBroken = $true
+    }
+}
+
+if ($Install -or -not (Test-Path $nodeModulesPath) -or $workspaceLinkBroken) {
+    if ($workspaceLinkBroken -and (Test-Path $nodeModulesPath)) {
+        Write-Warn "Detected broken or stale @glider/shared workspace link (folder moved/renamed). Relinking via npm install..."
+    } else {
+        Write-Step "Installing workspace dependencies..."
+    }
     npm install
     if ($LASTEXITCODE -ne 0) { throw "npm install failed with exit code $LASTEXITCODE" }
-    Write-Ok "Dependencies installed"
+    Write-Ok "Dependencies installed & workspace links verified"
 } else {
     Write-Ok "Dependencies already installed (pass -Install to reinstall)"
 }

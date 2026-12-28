@@ -164,6 +164,23 @@ else
   echo "    [OK] Using external MongoDB configured in MONGODB_URI (skipped local container)"
 fi
 
+# Link shared server Ollama container (e.g. nexa-ollama) onto glider-net with DNS alias 'ollama'
+EFFECTIVE_AI_PROVIDER="${GLOBAL_AI_PROVIDER:-ollama}"
+EFFECTIVE_AI_MODEL="${GLOBAL_AI_MODEL:-qwen2.5:1.5b}"
+EFFECTIVE_AI_ENDPOINT="${GLOBAL_AI_ENDPOINT_URL:-http://ollama:11434/v1/chat/completions}"
+
+if [[ "$EFFECTIVE_AI_ENDPOINT" != *"host.docker.internal"* ]]; then
+  SHARED_OLLAMA="$("${DOCKER_CMD[@]}" ps --format '{{.Names}}' 2>/dev/null | grep -i ollama | head -n1 || true)"
+  if [[ -n "$SHARED_OLLAMA" ]]; then
+    echo "    [INFO] Linking shared Ollama container '$SHARED_OLLAMA' onto '$DOCKER_NETWORK' (alias: ollama)..."
+    "${DOCKER_CMD[@]}" network disconnect "$DOCKER_NETWORK" "$SHARED_OLLAMA" 2>/dev/null || true
+    "${DOCKER_CMD[@]}" network connect --alias ollama "$DOCKER_NETWORK" "$SHARED_OLLAMA" 2>/dev/null || true
+    echo "    [OK] Shared Ollama '$SHARED_OLLAMA' reachable at $EFFECTIVE_AI_ENDPOINT (model: $EFFECTIVE_AI_MODEL)"
+  else
+    echo "    [WARN] No running Ollama container detected; AI features will stay Orange until Ollama is running."
+  fi
+fi
+
 # 5. Roll out new app container (capture previous image ID for automatic rollback)
 echo ""
 echo "==> 5/6 Deploying container '$CONTAINER_NAME'..."
@@ -180,11 +197,15 @@ start_app_container() {
   "${DOCKER_CMD[@]}" run -d \
     --name "$CONTAINER_NAME" \
     --network "$DOCKER_NETWORK" \
+    --add-host=host.docker.internal:host-gateway \
     --restart unless-stopped \
     --env-file "$ENV_FILE" \
     -e "NODE_ENV=production" \
     -e "PORT=4010" \
     -e "MONGODB_URI=$EFFECTIVE_MONGO_URI" \
+    -e "GLOBAL_AI_PROVIDER=$EFFECTIVE_AI_PROVIDER" \
+    -e "GLOBAL_AI_MODEL=$EFFECTIVE_AI_MODEL" \
+    -e "GLOBAL_AI_ENDPOINT_URL=$EFFECTIVE_AI_ENDPOINT" \
     -p "${EFFECTIVE_PORT}:4010" \
     -v glider_server_data:/app/server/data \
     -v glider_server_logs:/app/server/logs \
@@ -228,6 +249,14 @@ if [[ "$UI_CODE" != "200" ]]; then
   exit 1
 fi
 
+AI_STATUS_URL="http://127.0.0.1:${EFFECTIVE_PORT}/api/ai/status?force=true"
+AI_STATUS_JSON="$(curl -fsS --max-time 10 "$AI_STATUS_URL" 2>/dev/null || true)"
+if echo "$AI_STATUS_JSON" | grep -q '"iconStatus":"green"'; then
+  AI_SUMMARY="CONNECTED (Green · ${EFFECTIVE_AI_MODEL})"
+else
+  AI_SUMMARY="NOT CONNECTED (Orange · check nexa-ollama or GLOBAL_AI_ENDPOINT_URL)"
+fi
+
 if [[ "$PRUNE" == "true" ]]; then
   echo "    [INFO] Pruning unused dangling Docker images..."
   "${DOCKER_CMD[@]}" image prune -f >/dev/null
@@ -243,6 +272,7 @@ echo "    [OK] Container: $CONTAINER_NAME"
 echo "    [OK] URL:       http://${SERVER_PUBLIC_HOST}:${EFFECTIVE_PORT}"
 echo "    [OK] Health:    $HEALTH_URL (ok=true)"
 echo "    [OK] UI Check:  HTTP $UI_CODE"
+echo "    [OK] Ollama AI: $AI_SUMMARY"
 echo ""
 echo "Useful commands:"
 echo "  ${DOCKER_CMD[*]} logs -f $CONTAINER_NAME"

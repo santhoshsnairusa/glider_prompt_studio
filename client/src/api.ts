@@ -2,10 +2,16 @@ import type {
   AuthUser,
   CloudExportRecord,
   CloudProvider,
+  OptimizationStrategy,
   ProjectWorkspace,
+  PromptEditorPreferences,
+  ReverseEngineeringResult,
+  ReverseEngineeringSnapshotFile,
   ScaffoldLog,
   StackCatalogCategory,
   StackCatalogResponse,
+  StandalonePromptSession,
+  TargetAiModelId,
   VerificationOutcome,
   VerificationRecord,
   WorkflowEvaluation,
@@ -23,7 +29,37 @@ export interface HealthResponse {
     mode: 'mongodb' | 'local-fallback';
     connected: boolean;
   };
+  ai?: {
+    provider: string;
+    model: string;
+    configured: boolean;
+  };
   timestamp: string;
+}
+
+export interface AiStatusResponse {
+  connected: boolean;
+  iconStatus: 'green' | 'orange';
+  provider: string;
+  model: string;
+  endpointUrl: string;
+  modelAvailable: boolean;
+  availableModels: string[];
+  latencyMs: number | null;
+  reason: string;
+  checkedAt: string;
+}
+
+export interface AiUsageMetrics {
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+}
+
+export interface AiRequestOverride {
+  endpointUrl?: string;
+  model?: string;
+  provider?: string;
 }
 
 export interface CloudStatusResponse {
@@ -246,6 +282,15 @@ export const api = {
       body: JSON.stringify(category ? { category } : {}),
     }),
 
+  getPromptEditorPreferences: () =>
+    request<{ preferences: PromptEditorPreferences; updatedAt: string }>('/api/settings/prompt-editor'),
+
+  savePromptEditorPreferences: (preferences: PromptEditorPreferences) =>
+    request<{ preferences: PromptEditorPreferences; updatedAt: string }>('/api/settings/prompt-editor', {
+      method: 'PUT',
+      body: JSON.stringify({ preferences }),
+    }),
+
   submitFeedback: (payload: {
     rating: number;
     comment: string;
@@ -266,6 +311,159 @@ export const api = {
         submittedAt: string;
       };
     }>('/api/feedback', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  checkLocalGliderFolder: (localPath: string, authorized: boolean) =>
+    request<{
+      exists: boolean;
+      resolvedPath: string;
+      hasGliderMetadata: boolean;
+      workflow?: WorkflowState;
+      projectName?: string;
+    }>('/api/discovery/check-local', {
+      method: 'POST',
+      body: JSON.stringify({ localPath, authorized }),
+    }),
+
+  analyzeReverseEngineering: (
+    payload:
+      | { sourceType: 'local'; localPath: string; authorized: boolean }
+      | { sourceType: 'git'; repoUrl: string }
+      | { sourceType: 'snapshot'; folderName: string; files: ReverseEngineeringSnapshotFile[] },
+  ) =>
+    request<{ result: ReverseEngineeringResult }>('/api/discovery/analyze', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  listOptimizationSessions: () =>
+    request<{ sessions: StandalonePromptSession[] }>('/api/optimizer/sessions'),
+
+  saveOptimizationSession: (payload: {
+    sessionId?: string;
+    title: string;
+    sourceType: 'paste' | 'file' | 'project_prompt';
+    sourceLabel?: string;
+    projectId?: string;
+    projectName?: string;
+    originalPrompt: string;
+    optimizedPrompt: string;
+    strategy: OptimizationStrategy;
+    targetModel: TargetAiModelId;
+    originalTokens: number;
+    optimizedTokens: number;
+    tokensSaved: number;
+    reductionPct: number;
+    estimatedCostSavingsUsd: number | null;
+    acceptedSuggestionIds: string[];
+    rejectedSuggestionIds: string[];
+    notes?: string;
+  }) =>
+    request<{ session: StandalonePromptSession }>('/api/optimizer/sessions', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  deleteOptimizationSession: (sessionId: string) =>
+    request<{ deleted: boolean }>(`/api/optimizer/sessions/${encodeURIComponent(sessionId)}`, {
+      method: 'DELETE',
+    }),
+
+  // Ollama / Global AI Service endpoints
+  getAiStatus: (force = false) =>
+    request<AiStatusResponse>(`/api/ai/status${force ? '?force=true' : ''}`),
+
+  verifyAiConnection: (override?: AiRequestOverride & { apiKey?: string }) =>
+    request<AiStatusResponse>('/api/ai/verify', {
+      method: 'POST',
+      body: JSON.stringify(override || {}),
+    }),
+
+  enhancePromptWithAi: (payload: {
+    prompt: string;
+    projectName?: string;
+    style?: string;
+    stackSummary?: string;
+    customGoal?: string;
+    endpointUrl?: string;
+    model?: string;
+  }) =>
+    request<{
+      enhancedPrompt: string;
+      model: string;
+      provider: string;
+      usage: AiUsageMetrics;
+      durationMs: number;
+    }>('/api/ai/enhance-prompt', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  optimizePromptWithAi: (payload: {
+    prompt: string;
+    strategy: OptimizationStrategy;
+    targetModel?: string;
+    endpointUrl?: string;
+    model?: string;
+  }) =>
+    request<{
+      optimizedPrompt: string;
+      model: string;
+      provider: string;
+      usage: AiUsageMetrics;
+      durationMs: number;
+    }>('/api/ai/optimize-prompt', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  suggestStoryWithAi: (payload: {
+    kind: 'story' | 'feature' | 'bugfix';
+    title: string;
+    summary: string;
+    projectName?: string;
+    stackSummary?: string;
+    existingCriteria?: string[];
+    endpointUrl?: string;
+    model?: string;
+  }) =>
+    request<{
+      refinedSummary?: string;
+      acceptanceCriteria: string[];
+      impactedAreas?: string;
+      technicalConstraints?: string;
+      nonGoals?: string;
+      model: string;
+      usage: AiUsageMetrics;
+      durationMs: number;
+    }>('/api/ai/suggest-story', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  brainstormWithAi: (payload: {
+    title: string;
+    notes: string;
+    projectName?: string;
+    stackSummary?: string;
+    endpointUrl?: string;
+    model?: string;
+  }) =>
+    request<{
+      refinedTitle: string;
+      refinedSummary: string;
+      stories: {
+        title: string;
+        summary: string;
+        acceptanceCriteria: string[];
+      }[];
+      tradeoffs: string[];
+      model: string;
+      usage: AiUsageMetrics;
+      durationMs: number;
+    }>('/api/ai/brainstorm', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
